@@ -655,3 +655,37 @@ def get_tasks_needing_recovery():
 
     finally:
         conn.close()
+
+
+def cancel_pending_sources(task_id):
+    conn = get_connection()
+
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        cursor = conn.execute(
+            """
+            UPDATE research_sources
+            SET status = 'cancelled'
+            WHERE task_id = ?
+            AND status = 'pending'
+            AND EXISTS (
+                SELECT 1
+                FROM research_tasks
+                WHERE task_id = ?
+                AND status = 'cancel_requested'
+            )
+            """,
+            (task_id, task_id)
+        )
+
+        conn.commit()
+
+        return cursor.rowcount
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()

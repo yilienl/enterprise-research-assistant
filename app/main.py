@@ -21,10 +21,22 @@ class ResearchRequest(BaseModel):
 class RAGRequest(BaseModel):
     question: str
 
+
+class DocumentMetadata(BaseModel):
+    source: str
+    chunk_index: int
+
+
+class RetrievedDocument(BaseModel):
+    document: str
+    score: float
+    metadata: DocumentMetadata
+
+
 class RAGResponse(BaseModel):
     question: str
     answer: str
-    retrieved_documents: list[dict]
+    retrieved_documents: list[RetrievedDocument]
 
 class ResearchResponse(BaseModel):
     task_id: str

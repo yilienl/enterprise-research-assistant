@@ -11,7 +11,8 @@ from app.database import (
     mark_task_completed_if_ready,
     cancel_source,
     mark_task_cancelled_if_stopped,
-    cancel_expired_sources
+    cancel_expired_sources,
+    cancel_pending_sources,
 )
 from app.llm import analyze_source
 
@@ -105,6 +106,11 @@ def process_source(task_id, source):
             else:
                 print(f"Failed to cancel source: {source_id}")
 
+            pending_count = cancel_pending_sources(task_id)
+
+            if pending_count > 0:
+                print(f"Cancelled {pending_count} pending source(s).")
+
             return "cancelled"
 
         # Step 5: Stop heartbeat thread
@@ -141,6 +147,11 @@ def run_worker(task_id):
             worker_id=worker_id,
             lease_seconds=15
         )
+
+        pending_count = cancel_pending_sources(task_id)
+
+        if pending_count > 0:
+            print(f"Cancelled {pending_count} pending source(s).")
 
         if source is None:
 

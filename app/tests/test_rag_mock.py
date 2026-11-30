@@ -4,7 +4,18 @@ from app.rag import answer_question
 
 
 store = VectorStore()
-store.load("data/vector_store.pkl")
+
+store.add_documents(
+    [
+        "Enterprise Research Assistant This project uses FastAPI to build an AI research assistant."
+    ],
+    [
+        {
+            "source": "test_document.txt",
+            "chunk_index": 0
+        }
+    ]
+)
 
 
 def mock_llm(prompt: str) -> str:
@@ -22,3 +33,5 @@ result = answer_question(
 print("Question:", result["question"])
 print("Retrieved:", len(result["retrieved_documents"]))
 print("Answer:", result["answer"])
+print("Retrieved documents:", result["retrieved_documents"])
+print("Context:", result["context"])

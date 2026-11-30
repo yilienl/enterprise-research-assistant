@@ -1,18 +1,26 @@
 from app.vector_store import VectorStore
 
+
 def build_context(retrieved_documents: list[dict]) -> str:
 
     context_parts = []
 
     for index, item in enumerate(retrieved_documents, start=1):
+
         document = item["document"]
+        metadata = item.get("metadata", {})
+
+        source = metadata.get("source", "Unknown")
+        chunk_index = metadata.get("chunk_index", "Unknown")
 
         context_parts.append(
-            f"[Source {index}]\n{document}"
+            f"[Source {index}]\n"
+            f"File: {source}\n"
+            f"Chunk: {chunk_index}\n"
+            f"Content: {document}"
         )
 
     return "\n\n".join(context_parts)
-
 
 
 def build_rag_prompt(question: str, context: str) -> str:
