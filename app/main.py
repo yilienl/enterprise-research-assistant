@@ -33,10 +33,18 @@ class RetrievedDocument(BaseModel):
     metadata: DocumentMetadata
 
 
+class SourceCitation(BaseModel):
+    source_id: int
+    source: str
+    chunk_indices: list[int]
+    scores: list[float]
+
+
 class RAGResponse(BaseModel):
     question: str
     answer: str
     retrieved_documents: list[RetrievedDocument]
+    sources: list[SourceCitation]
 
 class ResearchResponse(BaseModel):
     task_id: str
@@ -80,7 +88,8 @@ def ask_rag(request: RAGRequest):
         return {
             "question": result["question"],
             "answer": result["answer"],
-            "retrieved_documents": result["retrieved_documents"]
+            "retrieved_documents": result["retrieved_documents"],
+            "sources": result["sources"]
         }
 
     except Exception as e:

@@ -21,6 +21,14 @@ class TestRAGAPI(unittest.TestCase):
                         "chunk_index": 0
                     }
                 }
+            ],
+            "sources": [
+                {
+                    "source_id": 1,
+                    "source": "test_document.txt",
+                    "chunk_indices": [0],
+                    "scores": [1.0]
+                }
             ]
         }
 
@@ -55,6 +63,16 @@ class TestRAGAPI(unittest.TestCase):
             0
         )
 
+        self.assertEqual(
+            data["sources"][0]["source"],
+            "test_document.txt"
+        )
+
+        self.assertEqual(
+            data["sources"][0]["chunk_indices"],
+            [0]
+        )
+
         print("Status Code:", response.status_code)
         print("Response:", data)
 
@@ -77,7 +95,15 @@ class TestRAGAPI(unittest.TestCase):
             "retrieved_documents": store.search(
                 "What is FastAPI?",
                 top_k=3
-            )
+            ),
+            "sources": [
+                {
+                    "source_id": 1,
+                    "source": "test_document.txt",
+                    "chunk_indices": [0],
+                    "scores": [1.0]
+                }
+            ]
         }
 
         with patch(
