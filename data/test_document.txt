@@ -1,0 +1,9 @@
+﻿Enterprise Research Assistant
+
+This project uses FastAPI to build an AI research assistant.
+
+The system supports multiple LLM providers, including Ollama and OpenAI.
+
+It also supports background workers, task recovery, and retry mechanisms.
+
+RAG will be used to retrieve relevant enterprise knowledge.
