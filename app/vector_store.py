@@ -1,11 +1,8 @@
 
 import pickle
+import math
 
-from app.embedding import (
-    embed_documents,
-    embed_text,
-    cosine_similarity
-)
+from app.embedding import TfidfEmbedder, cosine_similarity
 
 
 class VectorStore:
@@ -14,12 +11,23 @@ class VectorStore:
         self.documents = []
         self.embeddings = []
         self.metadatas = []
+        self.embedder = TfidfEmbedder()
+
 
     def add_documents(
         self,
         documents: list[str],
         metadatas: list[dict] = None
     ):
+
+        if not (
+                len(self.documents)
+                == len(self.embeddings)
+                == len(self.metadatas)
+        ):
+            raise ValueError(
+                "Vector store data is inconsistent"
+            )
 
         if not isinstance(documents, list):
             raise TypeError("documents must be a list")
@@ -51,18 +59,28 @@ class VectorStore:
                 "All metadata entries must be dictionaries"
             )
 
-        vectors = embed_documents(documents)
-
-        if len(documents) != len(vectors):
-            raise ValueError(
-                "Documents and embeddings count mismatch"
-            )
-
-        self.documents.extend(documents)
-        self.embeddings.extend(vectors)
-        self.metadatas.extend(
-            dict(metadata) for metadata in metadatas
+        # Combine existing and new documents
+        combined_documents = self.documents + documents
+        combined_metadatas = (
+            self.metadatas
+            + [dict(metadata) for metadata in metadatas]
         )
+
+        # Refit TF-IDF using the complete document collection
+        new_embedder = TfidfEmbedder()
+
+        if combined_documents:
+            new_embeddings = new_embedder.fit_transform(
+                combined_documents
+            )
+        else:
+            new_embeddings = []
+
+        # Update the vector store only after successful embedding
+        self.documents = combined_documents
+        self.embeddings = new_embeddings
+        self.metadatas = combined_metadatas
+        self.embedder = new_embedder
 
     def search(
         self,
@@ -85,7 +103,10 @@ class VectorStore:
                 "Vector store data is inconsistent"
             )
 
-        query_vector = embed_text(query)
+        if not self.documents:
+            return []
+
+        query_vector = self.embedder.transform(query)
 
         results = []
 
@@ -126,9 +147,16 @@ class VectorStore:
             )
 
         data = {
+            "version": 2,
+            "embedding_type": "tfidf",
             "documents": self.documents,
             "embeddings": self.embeddings,
-            "metadatas": self.metadatas
+            "metadatas": self.metadatas,
+            "embedder": {
+                "vocabulary": self.embedder.vocabulary,
+                "idf": self.embedder.idf,
+                "is_fitted": self.embedder.is_fitted
+            }
         }
 
         with open(file_path, "wb") as file:
@@ -155,31 +183,11 @@ class VectorStore:
         documents = data["documents"]
         embeddings = data["embeddings"]
 
-        # Backward compatibility with the old format
-        metadatas = data.get(
-            "metadatas",
-            [{} for _ in documents]
-            if isinstance(documents, list)
-            else None
-        )
-
         if not isinstance(documents, list):
             raise ValueError("Documents must be a list")
 
         if not isinstance(embeddings, list):
             raise ValueError("Embeddings must be a list")
-
-        if not isinstance(metadatas, list):
-            raise ValueError("Metadatas must be a list")
-
-        if not (
-            len(documents)
-            == len(embeddings)
-            == len(metadatas)
-        ):
-            raise ValueError(
-                "Vector store data count mismatch"
-            )
 
         if not all(
             isinstance(doc, str)
@@ -193,12 +201,134 @@ class VectorStore:
         ):
             raise ValueError("Invalid embedding data")
 
+        metadatas = data.get(
+            "metadatas",
+            [{} for _ in documents]
+        )
+
+        if not isinstance(metadatas, list):
+            raise ValueError("Metadatas must be a list")
+
         if not all(
             isinstance(metadata, dict)
             for metadata in metadatas
         ):
             raise ValueError("Invalid metadata data")
 
-        self.documents = documents
-        self.embeddings = embeddings
-        self.metadatas = metadatas
+        if not (
+            len(documents)
+            == len(embeddings)
+            == len(metadatas)
+        ):
+            raise ValueError(
+                "Vector store data count mismatch"
+            )
+
+        version = data.get("version")
+
+        # Legacy format has no version field.
+        # Version 2 is the current TF-IDF format.
+        if version not in (None, 2):
+            raise ValueError("Unsupported vector store version")
+
+        if version == 2 and data.get("embedding_type") != "tfidf":
+            raise ValueError("Unsupported embedding type")
+
+        # New TF-IDF format
+        if "embedder" in data:
+
+            embedder_data = data["embedder"]
+
+            if not isinstance(embedder_data, dict):
+                raise ValueError("Invalid embedder data")
+
+            vocabulary = embedder_data.get("vocabulary")
+            idf = embedder_data.get("idf")
+            is_fitted = embedder_data.get("is_fitted")
+
+            if not isinstance(vocabulary, dict):
+                raise ValueError("Invalid vocabulary data")
+
+            if not isinstance(idf, dict):
+                raise ValueError("Invalid IDF data")
+
+            if not isinstance(is_fitted, bool):
+                raise ValueError("Invalid embedder state")
+
+            if set(vocabulary) != set(idf):
+                raise ValueError(
+                    "Vocabulary and IDF terms mismatch"
+                )
+
+            if not all(
+                isinstance(index, int)
+                and not isinstance(index, bool)
+                and 0 <= index < len(vocabulary)
+                for index in vocabulary.values()
+            ):
+                raise ValueError("Invalid vocabulary indices")
+
+            if sorted(vocabulary.values()) != list(
+                range(len(vocabulary))
+            ):
+                raise ValueError("Vocabulary indices are not continuous")
+
+            if not all(
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and math.isfinite(value)
+                and value > 0
+                for value in idf.values()
+            ):
+                raise ValueError("Invalid IDF values")
+
+            if documents and not is_fitted:
+                raise ValueError(
+                    "Non-empty vector store must have a fitted embedder"
+                )
+
+            if not is_fitted and vocabulary:
+                raise ValueError(
+                    "Unfitted embedder cannot have a vocabulary"
+                )
+
+            expected_dimension = len(vocabulary)
+
+            if not all(
+                len(vector) == expected_dimension
+                and all(
+                    isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    for value in vector
+                )
+                for vector in embeddings
+            ):
+                raise ValueError("Invalid embedding dimensions or values")
+
+            embedder = TfidfEmbedder()
+            embedder.vocabulary = vocabulary
+            embedder.idf = idf
+            embedder.is_fitted = is_fitted
+
+            self.documents = documents
+            self.embeddings = embeddings
+            self.metadatas = metadatas
+            self.embedder = embedder
+
+        else:
+            # Legacy format:
+            # Rebuild embeddings using the new TF-IDF implementation.
+            embedder = TfidfEmbedder()
+
+            if documents:
+                rebuilt_embeddings = embedder.fit_transform(
+                    documents
+                )
+            else:
+                rebuilt_embeddings = []
+
+            self.documents = documents
+            self.embeddings = rebuilt_embeddings
+            self.metadatas = metadatas
+            self.embedder = embedder

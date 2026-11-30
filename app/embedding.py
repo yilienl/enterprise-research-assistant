@@ -1,5 +1,6 @@
 import re
 import math
+from nltk.stem import PorterStemmer
 
 
 VOCABULARY = [
@@ -12,6 +13,136 @@ VOCABULARY = [
     "weather",
     "sunny"
 ]
+
+STOP_WORDS = {
+    "a", "an", "the",
+    "is", "am", "are", "was", "were",
+    "be", "been", "being",
+    "and", "or", "but",
+    "of", "in", "on", "at", "to",
+    "for", "from", "with", "by",
+    "as", "it", "this", "that",
+    "these", "those"
+}
+
+stemmer = PorterStemmer()
+
+class TfidfEmbedder:
+
+    def __init__(self):
+        self.vocabulary = {}
+        self.idf = {}
+        self.is_fitted = False
+
+    def tokenize(self, text: str) -> list[str]:
+
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+
+        words = re.findall(r"\b\w+\b", text.lower())
+
+        filtered_words = [
+            word
+            for word in words
+            if word not in STOP_WORDS
+        ]
+
+        stemmed_words = [
+            stemmer.stem(word)
+            for word in filtered_words
+        ]
+
+        return stemmed_words
+
+    def fit(self, documents: list[str]) -> None:
+
+        if not documents:
+            raise ValueError("Documents cannot be empty")
+
+        document_frequency = {}
+        total_documents = len(documents)
+
+        for document in documents:
+
+            words = set(self.tokenize(document))
+
+            for word in words:
+                document_frequency[word] = (
+                    document_frequency.get(word, 0) + 1
+                )
+
+        vocabulary_words = sorted(document_frequency)
+
+        self.vocabulary = {
+            word: index
+            for index, word in enumerate(vocabulary_words)
+        }
+
+        self.idf = {
+            word: math.log(
+                (total_documents + 1) /
+                (document_frequency[word] + 1)
+            ) + 1
+            for word in vocabulary_words
+        }
+
+        self.is_fitted = True
+
+    def transform(self, text: str) -> list[float]:
+
+        if not self.is_fitted:
+            raise RuntimeError("Embedder must be fitted first")
+
+        words = self.tokenize(text)
+
+        total_words = len(words)
+
+        vector = [0.0] * len(self.vocabulary)
+
+        if total_words == 0:
+            return vector
+
+        word_counts = {}
+
+        for word in words:
+            if word in self.vocabulary:
+                word_counts[word] = (
+                    word_counts.get(word, 0) + 1
+                )
+
+        for word, count in word_counts.items():
+
+            tf = count / total_words
+
+            tfidf = tf * self.idf[word]
+
+            index = self.vocabulary[word]
+
+            vector[index] = tfidf
+
+        magnitude = math.sqrt(
+            sum(value ** 2 for value in vector)
+        )
+
+        if magnitude > 0:
+            vector = [
+                value / magnitude
+                for value in vector
+            ]
+
+        return vector
+
+    def fit_transform(
+        self,
+        documents: list[str]
+    ) -> list[list[float]]:
+
+        self.fit(documents)
+
+        return [
+            self.transform(document)
+            for document in documents
+        ]
 
 
 def embed_text(text: str) -> list[float]:
