@@ -16,7 +16,8 @@ The system combines background research task processing with a Retrieval-Augment
 ### Retrieval-Augmented Generation (RAG)
 - TXT document loading
 - Sentence-aware text chunking with overlap
-- From-scratch, vocabulary-based text embeddings
+- From-scratch TF-IDF text embeddings
+- Stop-word removal and Porter stemming
 - Cosine similarity for vector comparison
 - In-memory vector search
 - Vector store persistence using Pickle
@@ -103,6 +104,8 @@ LLM Answer Generation
 enterprise-research-assistant/
 │
 ├── app/
+│   ├── __init__.py
+│   ├── ingest_documents.py
 │   ├── main.py
 │   ├── database.py
 │   ├── planner.py
@@ -186,19 +189,13 @@ Example request:
 
 ## Testing
 
-The project includes tests for research task management, background workers, LLM providers, document ingestion, and RAG functionality.
-
-Run the RAG mock test:
+Run all tests:
 
 ```powershell
-.\venv\Scripts\python.exe -m app.tests.test_rag_mock
+.\venv\Scripts\python.exe -m unittest discover -s app/tests -v
 ```
 
-Run the FastAPI RAG integration test:
-
-```powershell
-.\venv\Scripts\python.exe -m app.tests.test_rag_api
-```
+The project includes tests for research task management, background workers, LLM providers, document ingestion, vector store persistence, and RAG functionality.
 
 Tests use mocked LLM responses where appropriate, avoiding unnecessary real LLM inference during testing.
 
@@ -207,7 +204,7 @@ Test files are organized under `app/tests/`.
 
 ## Current Limitations
 
-- The current embedding implementation uses a predefined vocabulary rather than a pretrained semantic embedding model.
+- The current embedding implementation uses TF-IDF rather than a pretrained semantic embedding model.
 - Retrieval quality is limited by the vocabulary and cannot reliably capture semantic similarity.
 - Vector search currently uses in-memory computation rather than a dedicated vector database.
 - Pickle files should only be loaded from trusted sources.
