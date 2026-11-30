@@ -40,11 +40,20 @@ class SourceCitation(BaseModel):
     scores: list[float]
 
 
+class GroundingResult(BaseModel):
+    claim: str
+    source_id: int
+    grounded: bool
+    overlap_score: float
+    reason: str
+
+
 class RAGResponse(BaseModel):
     question: str
     answer: str
     retrieved_documents: list[RetrievedDocument]
     sources: list[SourceCitation]
+    grounding_results: list[GroundingResult] = []
 
 class ResearchResponse(BaseModel):
     task_id: str
@@ -89,7 +98,8 @@ def ask_rag(request: RAGRequest):
             "question": result["question"],
             "answer": result["answer"],
             "retrieved_documents": result["retrieved_documents"],
-            "sources": result["sources"]
+            "sources": result["sources"],
+            "grounding_results": result.get("grounding_results", [])
         }
 
     except Exception as e:

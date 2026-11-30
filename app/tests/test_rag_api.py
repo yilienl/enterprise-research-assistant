@@ -1,14 +1,13 @@
 from fastapi.testclient import TestClient
 from unittest.mock import patch, Mock
 import unittest
-
+from app.rag import answer_question
 from app.main import app
 
 
 class TestRAGAPI(unittest.TestCase):
 
     def test_rag_api(self):
-
         mock_result = {
             "question": "What is FastAPI?",
             "answer": "FastAPI is a Python web framework.",
@@ -28,6 +27,15 @@ class TestRAGAPI(unittest.TestCase):
                     "source": "test_document.txt",
                     "chunk_indices": [0],
                     "scores": [1.0]
+                }
+            ],
+            "grounding_results": [
+                {
+                    "claim": "FastAPI is a Python web framework.",
+                    "source_id": 1,
+                    "grounded": True,
+                    "overlap_score": 1.0,
+                    "reason": "Sufficient word overlap"
                 }
             ]
         }
@@ -71,6 +79,20 @@ class TestRAGAPI(unittest.TestCase):
         self.assertEqual(
             data["sources"][0]["chunk_indices"],
             [0]
+        )
+
+        self.assertEqual(
+            data["grounding_results"][0]["claim"],
+            "FastAPI is a Python web framework."
+        )
+
+        self.assertTrue(
+            data["grounding_results"][0]["grounded"]
+        )
+
+        self.assertEqual(
+            data["grounding_results"][0]["overlap_score"],
+            1.0
         )
 
         print("Status Code:", response.status_code)
@@ -134,6 +156,119 @@ class TestRAGAPI(unittest.TestCase):
         print("Status Code:", response.status_code)
         print("Retrieved:", len(data["retrieved_documents"]))
         print("First document:", data["retrieved_documents"][0])
+
+
+    def test_answer_question_grounding(self):
+        from app.vector_store import VectorStore
+
+        store = VectorStore()
+
+        store.add_documents(
+            documents=[
+                "FastAPI is a Python web framework."
+            ],
+            metadatas=[
+                {
+                    "source": "test_document.txt",
+                    "chunk_index": 0
+                }
+            ]
+        )
+
+        mock_llm = Mock(
+            return_value=(
+                "FastAPI is a Python web framework. [Source 1]"
+            )
+        )
+
+        result = answer_question(
+            question="What is FastAPI?",
+            vector_store=store,
+            top_k=3,
+            llm_func=mock_llm
+        )
+
+        # Verify that the LLM was called.
+        mock_llm.assert_called_once()
+
+        # Verify that the retrieved document exists.
+        self.assertGreater(
+            len(result["retrieved_documents"]),
+            0
+        )
+
+        # Verify that citation grounding was executed.
+        self.assertEqual(
+            len(result["grounding_results"]),
+            1
+        )
+
+        grounding = result["grounding_results"][0]
+
+        self.assertTrue(grounding["grounded"])
+
+        self.assertEqual(
+            grounding["source_id"],
+            1
+        )
+
+        self.assertEqual(
+            grounding["overlap_score"],
+            1.0
+        )
+
+        print("Answer:", result["answer"])
+        print("Grounding Results:", result["grounding_results"])
+
+
+
+    def test_answer_question_detects_ungrounded_claim(self):
+        from app.vector_store import VectorStore
+
+        store = VectorStore()
+
+        store.add_documents(
+            documents=[
+                "FastAPI is a Python web framework."
+            ],
+            metadatas=[
+                {
+                    "source": "test_document.txt",
+                    "chunk_index": 0
+                }
+            ]
+        )
+
+        mock_llm = Mock(
+            return_value=(
+                "FastAPI is a database management system. [Source 1]"
+            )
+        )
+
+        result = answer_question(
+            question="What is FastAPI?",
+            vector_store=store,
+            top_k=3,
+            llm_func=mock_llm
+        )
+
+        self.assertEqual(
+            len(result["grounding_results"]),
+            1
+        )
+
+        grounding = result["grounding_results"][0]
+
+        self.assertFalse(grounding["grounded"])
+
+        self.assertEqual(
+            grounding["reason"],
+            "Insufficient word overlap"
+        )
+
+        print("Grounding Results:", result["grounding_results"])
+
+
 
     def test_rag_api_end_to_end(self):
         from unittest.mock import patch
