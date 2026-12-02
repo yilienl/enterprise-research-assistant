@@ -98,6 +98,12 @@ def init_db():
             ADD COLUMN snippet TEXT
         """)
 
+    if "analysis_result" not in columns:
+        conn.execute("""
+            ALTER TABLE research_sources
+            ADD COLUMN analysis_result TEXT
+        """)
+
     conn.commit()
     conn.close()
 
@@ -127,6 +133,31 @@ def create_task(task_id, question, plan=None):
     conn.close()
 
 
+
+def update_task_plan(task_id, plan):
+    conn = get_connection()
+
+    try:
+        conn.execute(
+            """
+            UPDATE research_tasks
+            SET plan = ?
+            WHERE task_id = ?
+            AND status = 'pending'
+            """,
+            (plan, task_id)
+        )
+
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
+
+
 def get_task(task_id):
     conn = get_connection()
 
@@ -151,17 +182,27 @@ def get_task(task_id):
 def update_task_status(task_id, status, result=None):
     conn = get_connection()
 
-    conn.execute(
-        """
-        UPDATE research_tasks
-        SET status = ?, result = ?
-        WHERE task_id = ?
-        """,
-        (status, result, task_id)
-    )
+    try:
+        conn.execute(
+            """
+            UPDATE research_tasks
+            SET status = ?,
+                result = COALESCE(?, result)
+            WHERE task_id = ?
+              AND status NOT IN ( 'cancel_requested','cancelled','completed')
+            """,
+            (status, result, task_id)
+        )
 
-    conn.commit()
-    conn.close()
+        conn.commit()
+
+    except Exception:
+        conn.rollback()
+        raise
+
+    finally:
+        conn.close()
+
 
 def request_task_cancellation(task_id):
     conn = get_connection()
@@ -189,18 +230,32 @@ def request_task_cancellation(task_id):
         conn.close()
 
 
-def add_source(task_id, source_id, url, title=None, snippet=None):
+def add_source(
+    task_id,
+    source_id,
+    url,
+    title=None,
+    snippet=None,
+    content=None
+):
     conn = get_connection()
 
     try:
         conn.execute(
             """
             INSERT INTO research_sources
-            (task_id, source_id, url, status, title, snippet)
-            VALUES (?, ?, ?, 'pending', ?, ?)
+            (task_id, source_id, url, status, title, snippet, content)
+            VALUES (?, ?, ?, 'pending', ?, ?, ?)
             ON CONFLICT DO NOTHING
             """,
-            (task_id, source_id, url, title, snippet)
+            (
+                task_id,
+                source_id,
+                url,
+                title,
+                snippet,
+                content
+            )
         )
 
         conn.commit()
@@ -211,7 +266,6 @@ def add_source(task_id, source_id, url, title=None, snippet=None):
 
     finally:
         conn.close()
-
 
 def get_pending_sources(task_id):
     conn = get_connection()
@@ -231,6 +285,31 @@ def get_pending_sources(task_id):
     return [dict(row) for row in rows]
 
 
+
+def get_completed_sources(task_id):
+    conn = get_connection()
+
+    try:
+        rows = conn.execute("""
+            SELECT
+                source_id,
+                title,
+                url,
+                snippet,
+                content,
+                analysis_result
+            FROM research_sources
+            WHERE task_id = ?
+            AND status = 'completed'
+            ORDER BY id
+        """, (task_id,)).fetchall()
+
+        return [dict(row) for row in rows]
+
+    finally:
+        conn.close()
+
+
 def complete_source(task_id, source_id, content, worker_id, fencing_token):
     conn = get_connection()
 
@@ -239,7 +318,7 @@ def complete_source(task_id, source_id, content, worker_id, fencing_token):
 
         cursor = conn.execute("""
             UPDATE research_sources
-            SET content = ?,
+            SET analysis_result = ?,
                 status = 'completed',
                 worker_id = NULL,
                 lease_expires_at = NULL
@@ -493,6 +572,28 @@ def start_task(task_id):
 
     finally:
         conn.close()
+
+
+def are_sources_completed(task_id):
+    conn = get_connection()
+
+    try:
+        row = conn.execute("""
+            SELECT
+                COUNT(*) AS total,
+                SUM(
+                    CASE WHEN status != 'completed'
+                    THEN 1 ELSE 0 END
+                ) AS unfinished
+            FROM research_sources
+            WHERE task_id = ?
+        """, (task_id,)).fetchone()
+
+        return row["unfinished"] in (None, 0)
+
+    finally:
+        conn.close()
+
 
 
 def mark_task_completed_if_ready(task_id):

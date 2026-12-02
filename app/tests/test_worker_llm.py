@@ -76,7 +76,7 @@ class TestWorkerLLM(unittest.TestCase):
 
             self.assertEqual(source["status"], "completed")
             self.assertEqual(
-                source["content"],
+                source["analysis_result"],
                 "Mock analysis result."
             )
 

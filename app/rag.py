@@ -353,15 +353,13 @@ def answer_question(
 
     if llm_func is None:
         from app.llm import generate_response
-        llm_func = generate_response
 
-    answer = llm_func(result["prompt"])
-
-    # Step 1: Validate whether cited Source IDs exist.
-    answer = validate_citations(
-        answer,
-        result["sources"]
-    )
+        answer = generate_response(
+            result["prompt"],
+            output_format="text"
+        )
+    else:
+        answer = llm_func(result["prompt"])
 
     # Step 2: Build evidence grouped by Source ID.
     source_evidence = build_source_evidence(

@@ -56,22 +56,41 @@ def is_retryable_error(error: Exception) -> bool:
         return cause.status_code in (429, 500, 502, 503, 504)
 
     return False
+def generate_with_ollama(
+    prompt: str,
+    output_format: str = "json"
+) -> str:
 
-def generate_with_ollama(prompt: str) -> str:
+    if output_format not in ("json", "text"):
+        raise ValueError(
+            f"Unsupported output format: {output_format}"
+        )
+
+    payload = {
+        "model": OLLAMA_MODEL,
+        "messages": [
+            {
+                "role": "user",
+                "content": prompt
+            }
+        ],
+        "stream": False,
+        "think": False,
+        "options": {
+            "num_gpu": 0,
+            "num_predict": 2048,
+            "temperature": 0
+        }
+    }
+
+    # Only force JSON when the caller requests structured output.
+    if output_format == "json":
+        payload["format"] = "json"
+
     try:
         response = requests.post(
             OLLAMA_URL,
-            json={
-                "model": OLLAMA_MODEL,
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": prompt
-                    }
-                ],
-                "format": "json",
-                "stream": False
-            },
+            json=payload,
             timeout=120
         )
 
@@ -109,7 +128,10 @@ def generate_with_ollama(prompt: str) -> str:
 
     return content
 
-def generate_with_openai(prompt: str) -> str:
+def generate_with_openai(prompt: str,output_format: str = "json") -> str:
+    if output_format not in ("json", "text"):
+        raise ValueError(
+            f"Unsupported output format: {output_format}")
 
     if client is None:
         raise RuntimeError(
@@ -126,9 +148,11 @@ def generate_with_openai(prompt: str) -> str:
                     "content": prompt
                 }
             ],
-            response_format={
-                "type": "json_object"
-            },
+            **(
+                {"response_format": {"type": "json_object"}}
+                if output_format == "json"
+                else {}
+            ),
             timeout=120
         )
 
@@ -202,17 +226,32 @@ def generate_with_retry(
 
     raise RuntimeError("Maximum retry attempts exceeded")
 
-def generate_response(prompt: str) -> str:
+
+def generate_response(
+    prompt: str,
+    output_format: str = "json"
+) -> str:
+
+    if output_format not in ("json", "text"):
+        raise ValueError(
+            f"Unsupported output format: {output_format}"
+        )
 
     if LLM_PROVIDER == "ollama":
         return generate_with_retry(
-            generate_with_ollama,
+            lambda p: generate_with_ollama(
+                p,
+                output_format=output_format
+            ),
             prompt
         )
 
     elif LLM_PROVIDER == "openai":
         return generate_with_retry(
-            generate_with_openai,
+            lambda p: generate_with_openai(
+                p,
+                output_format=output_format
+            ),
             prompt
         )
 
@@ -220,8 +259,14 @@ def generate_response(prompt: str) -> str:
         raise ValueError(
             f"Unsupported LLM provider: {LLM_PROVIDER}"
         )
+def analyze_source(
+    title: str,
+    url: str,
+    snippet: str,
+    content: str = None
+) -> str:
 
-def analyze_source(title: str, url: str, snippet: str) -> str:
+    source_content = content if content and content.strip() else snippet
 
     prompt = f"""
     You are an enterprise research assistant.
@@ -230,7 +275,9 @@ def analyze_source(title: str, url: str, snippet: str) -> str:
 
     Title: {title}
     URL: {url}
-    Snippet: {snippet}
+
+    Source Content:
+    {source_content[:12000]}
 
     Return a JSON object with exactly these fields:
     {{
@@ -245,7 +292,7 @@ def analyze_source(title: str, url: str, snippet: str) -> str:
     }}
 
     Important:
-    - Only use information supported by the provided source metadata.
+    - Only use information supported by the provided source content.
     - Do not invent facts.
     - If information is insufficient, explicitly state that.
     """

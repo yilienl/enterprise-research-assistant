@@ -5,6 +5,7 @@
 # Python virtual environment
 venv/
 .venv/
+.venv-v1.5/
 
 # Python cache
 __pycache__/
@@ -20,3 +21,6 @@ __pycache__/
 # Test and tooling cache
 .pytest_cache/
 .mypy_cache/
+
+# Generated vector store
+data/vector_store.pkl

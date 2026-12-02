@@ -28,5 +28,6 @@ def save_search_results(task_id: str, results: list[dict]):
             source_id=source_id,
             url=result["url"],
             title=result["title"],
-            snippet=result["snippet"]
+            snippet=result["snippet"],
+            content=result.get("content", "")
         )

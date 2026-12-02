@@ -13,7 +13,9 @@ from app.database import (
     mark_task_cancelled_if_stopped,
     cancel_expired_sources,
     cancel_pending_sources,
+    are_sources_completed,
 )
+
 from app.llm import analyze_source
 
 def heartbeat_loop(task_id, source, stop_event):
@@ -79,7 +81,8 @@ def process_source(task_id, source):
         content = analyze_source(
             title=source["title"],
             url=source["url"],
-            snippet=source["snippet"]
+            snippet=source["snippet"],
+            content=source.get("content")
         )
 
         # Step 3: Check whether lease is still valid
@@ -133,7 +136,7 @@ def process_source(task_id, source):
         stop_event.set()
         heartbeat_thread.join()
 
-def run_worker(task_id):
+def run_worker(task_id, finalize_task=True):
     if not start_task(task_id):
         print("Cannot start task.")
         return
@@ -171,12 +174,19 @@ def run_worker(task_id):
 
                 break
 
-            completed = mark_task_completed_if_ready(task_id)
+            if finalize_task:
+                completed = mark_task_completed_if_ready(task_id)
 
-            if completed:
-                print("Research task completed!")
+                if completed:
+                    print("Research task completed!")
+                else:
+                    print("No available source. Task may still be processing.")
+
             else:
-                print("No available source. Task may still be processing.")
+                if are_sources_completed(task_id):
+                    print("All external sources processed.")
+                else:
+                    print("Some external sources are still unfinished.")
 
             break
 
